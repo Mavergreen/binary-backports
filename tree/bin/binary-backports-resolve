@@ -1,10 +1,131 @@
 #!/bin/sh
 # platform: macOS-only -- jdk-25's hook runs it, root-owned, on 10.9, for each native it loads from outside its home
 #   usage: binary-backports-resolve v1 PATH
-#          Answers jdk-25's hook: prints the path of a 10.9-fixed copy of PATH and exits 0, or exits 3 when
-#          no recipe covers PATH ("not mine": the hook loads the original). Any protocol but v1, or a
-#          missing PATH, exits 2. The catalog is empty, so every v1 question is "not mine" for now.
+#          Answers jdk-25's hook: prints the path of a 10.9-fixed copy of PATH and exits 0, or exits 3
+#          ("not mine": the hook loads the original). Any protocol but v1, or a PATH that is not absolute,
+#          exits 2; any other failure exits 1, and the hook loads the original then too.
+#
+#          A recipe directory holds set.recipe and the drydock scripts it names. Its lines:
+#            origin NAME VERSION URL           what upstream it is, for people
+#            member FILE SHA256 SCRIPT         a binary CI has tested on 10.9
+#            pattern FILE STRING SCRIPT        a binary named FILE that contains STRING, untested
+#            bytes FILE OLDHEX NEWHEX          before drydock, OLD must occur exactly once in FILE
+#          A pattern match is rewritten unless the user has made
+#          ~/Library/Application Support/Mavergreen/binary-backports/known-only; drydock refuses a
+#          statement that matches nothing, and then the binary is not mine. Its first use is logged to
+#          ~/Library/Logs/Mavergreen/binary-backports.log.
+#
+#          Fixed copies go under ~/Library/Caches/Mavergreen/binary-backports/KEY/, named as the
+#          originals, so the members of one upstream directory share one directory. KEY hashes the
+#          recipe directory, the installed Recaulk's version, drydock itself and the original's
+#          directory. A copy is answered only when the original and the copy still hash as recorded.
+#
+#          BB_RECIPES, BB_DRYDOCK, BB_RECAULK, BB_CACHE and BB_OS_VERSION point it at fixtures for the
+#          tests; jdk-25's hook clears the environment, so in use they are unset.
+# spec: jdk-25 .superpowers/specs/2026-12-09-native-refit-design.md "The fixes product"
 set -eu
-[ "${1:-}" = v1 ] || { echo "binary-backports-resolve: protocol '${1:-}' is not v1" >&2; exit 2; }
-[ $# -eq 2 ] && [ -n "$2" ] || { echo "usage: binary-backports-resolve v1 PATH" >&2; exit 2; }
-exit 3
+me=binary-backports-resolve
+[ "${1:-}" = v1 ] || { echo "$me: protocol '${1:-}' is not v1" >&2; exit 2; }
+[ $# -eq 2 ] && [ -n "$2" ] || { echo "usage: $me v1 PATH" >&2; exit 2; }
+P=$2
+case "$P" in /*) ;; *) echo "$me: '$P' is not an absolute path" >&2; exit 2 ;; esac
+[ -f "$P" ] || exit 3
+
+# spec: "Anti-goals" -- above 10.9 a library already loads as upstream built it
+os=${BB_OS_VERSION:-$(/usr/bin/sw_vers -productVersion 2>/dev/null || :)}
+case "$os" in 10.9|10.9.*) ;; *) exit 3 ;; esac
+
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+RECIPES=${BB_RECIPES:-$HERE/../share/binary-backports/recipes}
+DRYDOCK=${BB_DRYDOCK:-/usr/local/mavergreen/drydock/bin/drydock-macho-rewrite}
+RECAULK=${BB_RECAULK:-/usr/local/mavergreen/recaulk}
+CACHE=${BB_CACHE:-$HOME/Library/Caches/Mavergreen/binary-backports}
+KNOWN_ONLY="$HOME/Library/Application Support/Mavergreen/binary-backports/known-only"
+LOG="$HOME/Library/Logs/Mavergreen/binary-backports.log"
+
+die() { echo "$me: $*" >&2; exit 1; }
+# platform: 10.9 has shasum and no sha256sum; Linux, where the tests also run, may have only sha256sum
+sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else sha256sum "$@"; fi | cut -d' ' -f1; }
+
+name=${P##*/}
+src=$(sha "$P")
+recipe='' script='' tested=''
+for r in "$RECIPES"/*/set.recipe; do
+  [ -f "$r" ] || continue
+  s=$(awk -v f="$name" -v h="$src" '$1 == "member" && $2 == f && $3 == h { print $4; exit }' "$r")
+  if [ -n "$s" ]; then recipe=${r%/*} script=$s tested=yes; break; fi
+done
+if [ -z "$recipe" ]; then
+  for r in "$RECIPES"/*/set.recipe; do
+    [ -f "$r" ] || continue
+    s=$(awk -v f="$name" '$1 == "pattern" && $2 == f { print $3 "\t" $4 }' "$r")
+    [ -n "$s" ] || continue
+    want=${s%%"$(printf '\t')"*}
+    LC_ALL=C grep -a -F -q -e "$want" "$P" || continue
+    recipe=${r%/*} script=${s#*"$(printf '\t')"}; break
+  done
+fi
+[ -n "$recipe" ] || exit 3
+[ -n "$tested" ] || [ ! -e "$KNOWN_ONLY" ] || exit 3
+# An untested rewrite that does not apply is not mine; a tested one that does not is a failure.
+miss() { if [ -n "$tested" ]; then die "$*"; else exit 3; fi; }
+
+rk_version=$(sed -n '/<key>version<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$RECAULK/mavergreen.plist" 2>/dev/null || :)
+[ -n "$rk_version" ] || die "no Recaulk version in $RECAULK/mavergreen.plist"
+[ -x "$DRYDOCK" ] || die "no drydock at $DRYDOCK"
+digest=$(cd "$recipe" && for f in *; do printf '%s\n' "$f"; cat "$f"; done | sha)
+srcdir=$(cd "$(dirname "$P")" && pwd -P)
+key=$(printf 'recipe %s\nrecaulk %s\ndrydock %s\nsource %s\n' "$digest" "$rk_version" "$(sha "$DRYDOCK")" "$srcdir" | sha | cut -c1-24)
+D=$CACHE/$key
+out=$D/$name
+sums=$D/.$name.sums
+
+answer() {
+  [ -f "$sums" ] && [ -f "$out" ] || return 0
+  read -r s o < "$sums" || return 0
+  [ "$s" = "$src" ] && [ "$(sha "$out")" = "$o" ] || return 0
+  printf '%s\n' "$out"
+  exit 0
+}
+answer
+
+# spec: "Resolve" -- written atomically under a lock, so JVMs starting together are safe. 10.9 has no
+#       flock(1); mkdir is atomic, and a lock whose holder is gone is taken over.
+mkdir -p "$D"
+lock=$D/.lock
+tries=0
+until mkdir "$lock" 2>/dev/null; do
+  holder=$(cat "$lock/pid" 2>/dev/null || :)
+  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$lock"; continue; fi
+  tries=$((tries + 1))
+  [ "$tries" -le 100 ] || die "$lock is still held after 100 s"
+  sleep 1
+done
+work=''
+trap 'rm -rf "$lock" ${work:+"$work"}' EXIT
+echo $$ > "$lock/pid"
+answer
+
+work=$(mktemp -d "$D/.work.XXXXXX")
+cp "$P" "$work/in"
+[ "$(sha "$work/in")" = "$src" ] || die "$P changed while it was read"
+awk -v f="$name" '$1 == "bytes" && $2 == f { print $3, $4 }' "$recipe/set.recipe" > "$work/bytes"
+while read -r old new; do
+  # platform: /usr/bin/perl is on 10.9 and every Linux the tests run on; sh cannot edit bytes
+  /usr/bin/perl -0777 -e '
+    my ($f, $old, $new) = @ARGV; my ($o, $n) = (pack("H*", $old), pack("H*", $new));
+    open my $h, "<", $f or die; binmode $h; my $d = <$h>; close $h;
+    my $c = () = $d =~ /\Q$o\E/g; exit 3 unless $c == 1 && length($o) == length($n);
+    $d =~ s/\Q$o\E/$n/; open $h, ">", $f or die; binmode $h; print $h $d; close $h or die;
+  ' "$work/in" "$old" "$new" || miss "$recipe/set.recipe: bytes $old does not occur exactly once in $P"
+done < "$work/bytes"
+sed "s|@recaulk@|$RECAULK|g" "$recipe/$script" > "$work/script"
+"$DRYDOCK" "$work/in" "$work/out" < "$work/script" > "$work/log" 2>&1 || miss "drydock refused $recipe/$script for $P: $(tail -1 "$work/log")"
+printf '%s %s\n' "$src" "$(sha "$work/out")" > "$work/sums"
+mv -f "$work/out" "$out"
+mv -f "$work/sums" "$sums"
+if [ -z "$tested" ]; then
+  mkdir -p "${LOG%/*}" && printf '%s untested: %s (%s) rewritten by %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$P" "$src" "${recipe##*/}" >> "$LOG" || :
+fi
+answer
+die "the copy of $P written to $out does not verify"

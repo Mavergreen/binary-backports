@@ -1,0 +1,14 @@
+target 10.9
+dylib retype /System/Library/Frameworks/Metal.framework/Versions/A/Metal weak
+dylib replace /System/Library/Frameworks/Network.framework/Versions/A/Network @recaulk@/lib/libRecaulkObjC.dylib
+import redirect _MTLCreateSystemDefaultDevice /System/Library/Frameworks/Metal.framework/Versions/A/Metal @recaulk@/lib/libRecaulkObjC.dylib
+import weaken _OBJC_CLASS_$_MTLDepthStencilDescriptor /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+import weaken _OBJC_CLASS_$_MTLRenderPassDescriptor /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+import weaken _OBJC_CLASS_$_MTLRenderPipelineDescriptor /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+import weaken _OBJC_CLASS_$_MTLSamplerDescriptor /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+import weaken _OBJC_CLASS_$_MTLTextureDescriptor /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+import redirect __availability_version_check /usr/lib/libSystem.B.dylib @recaulk@/lib/libRecaulkObjC.dylib
+import weaken _matrix_identity_float4x4 /usr/lib/libSystem.B.dylib
+import redirect _objc_alloc_init /usr/lib/libobjc.A.dylib @recaulk@/lib/libRecaulkObjC.dylib
+import redirect _objc_opt_new /usr/lib/libobjc.A.dylib @recaulk@/lib/libRecaulkObjC.dylib
+load-command delete codesig
