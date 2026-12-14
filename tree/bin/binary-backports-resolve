@@ -1,0 +1,10 @@
+#!/bin/sh
+# platform: macOS-only -- jdk-25's hook runs it, root-owned, on 10.9, for each native it loads from outside its home
+#   usage: binary-backports-resolve v1 PATH
+#          Answers jdk-25's hook: prints the path of a 10.9-fixed copy of PATH and exits 0, or exits 3 when
+#          no recipe covers PATH ("not mine": the hook loads the original). Any protocol but v1, or a
+#          missing PATH, exits 2. The catalog is empty, so every v1 question is "not mine" for now.
+set -eu
+[ "${1:-}" = v1 ] || { echo "binary-backports-resolve: protocol '${1:-}' is not v1" >&2; exit 2; }
+[ $# -eq 2 ] && [ -n "$2" ] || { echo "usage: binary-backports-resolve v1 PATH" >&2; exit 2; }
+exit 3

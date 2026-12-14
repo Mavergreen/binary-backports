@@ -1,0 +1,1 @@
+Binary Backports installs its resolver, which jdk-25 asks on 10.9 about each native library; its catalog is empty, so every library loads as shipped.
