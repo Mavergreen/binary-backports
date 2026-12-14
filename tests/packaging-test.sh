@@ -105,7 +105,10 @@ printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0"><di
   '<key>version</key><string>20261214.1</string>' '</dict></plist>' > "$ROOT/usr/local/mavergreen/recaulk/mavergreen.plist"
 C="$H/x/binary-backports-component.pkg"; B="$H/x/mavergreen-base.pkg"
 rc=0
-{ sh "$C/Scripts/preinstall" pkg dest "$ROOT" \
+# platform: shipyard's preinstall reads a required product's version with /usr/libexec/PlistBuddy, which
+#           Linux lacks; there it runs on a Mac only (shipyard asked to read it with $STEVEDORE, 2026-12-14)
+pre() { [ ! -x /usr/libexec/PlistBuddy ] || sh "$C/Scripts/preinstall" pkg dest "$ROOT"; }
+{ pre \
   && sh "$PR" payload "$H/x" dev.mavergreen.base "$ROOT" \
   && sh "$PR" payload "$H/x" dev.mavergreen.binary-backports "$ROOT" \
   && sh "$B/Scripts/postinstall" pkg dest "$ROOT" \
