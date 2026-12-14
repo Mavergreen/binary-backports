@@ -208,10 +208,14 @@ jobs:
         with:
           name: binary-backports
           path: dist
-      - name: shipyard, for the repo's tests in the guest
+      - name: shipyard, for the repo's tests in the guest, and the pinned Recaulk the pkg requires
         run: |
-          mkdir -p .ci
+          set -eu
+          mkdir -p .ci deps
           cp -R "$(dirname "$SHIPYARD_SCRIPTS")" .ci/shipyard
+          r="$(tr -d '[:space:]' < components/recaulk/version)"
+          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" recaulk "$r" "recaulk-$r.pkg" deps >/dev/null
+          ls deps
       - name: On Mac OS X 10.9, install the pkg, smoke it and run the repo's tests
         uses: Mavergreen/mavericks-vm@v1
         env:
@@ -223,7 +227,9 @@ jobs:
           debug-on-error: true
           run: |
             sw_vers
-            sudo /usr/sbin/installer -pkg "dist/binary-backports-$BINARY_BACKPORTS_VERSION.pkg" -target / || exit 1
+            for p in deps/recaulk-*.pkg "dist/binary-backports-$BINARY_BACKPORTS_VERSION.pkg"; do
+              sudo /usr/sbin/installer -pkg "$p" -target / || exit 1
+            done
             status=0; sh tests/smoke-mavericks.sh "$BINARY_BACKPORTS_VERSION" || status=$?
             [ "$status" -eq 0 ] || { echo "smoke-mavericks.sh exited $status (77 is a skip, a failure here)"; exit 1; }
             MAVERICKS_TEST_JOBS=1 SHIPYARD_SCRIPTS="$PWD/.ci/shipyard/scripts" sh .ci/shipyard/scripts/run-repo-tests.sh || exit 1

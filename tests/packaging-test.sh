@@ -6,7 +6,9 @@
 #          both: the archive passes check-standalone-archive.sh and holds tree/ as committed; the pkg
 #          installs bin/binary-backports-resolve under usr/local/mavergreen/binary-backports/, its manifest
 #          keeps nothing out of the link farm, and installed into a scratch root, linking it puts the
-#          resolver in /usr/local/mavergreen/bin, where it answers v1 questions.
+#          resolver in /usr/local/mavergreen/bin, where it answers v1 questions. The archive carries
+#          drydock-macho-rewrite in libexec/binary-backports and bundles Recaulk under deps/; the pkg carries
+#          the first and requires the second. Stand-ins replace both releases here.
 #          BINARY_BACKPORTS_UPDATER_APP names an binary-backports-updater.app built by shipyard's build_updater.sh; without it
 #          the pkg carries a stand-in with the registry's identity, the family key and a script for its
 #          executable, and verify-pkg.sh's Mach-O check of the executable is skipped, saying so. A
@@ -47,6 +49,11 @@ if [ -z "$APP" ]; then
   echo "SKIP: no BINARY_BACKPORTS_UPDATER_APP, so the pkg carries a stand-in updater and verify-pkg.sh does not check its executable is Mach-O" >&2
 fi
 
+printf '#!/bin/sh\nexit 1\n' > "$H/drydock-macho-rewrite"; chmod 755 "$H/drydock-macho-rewrite"
+mkdir -p "$H/bundles/recaulk/lib"; printf 'stand-in\n' > "$H/bundles/recaulk/lib/libRecaulkObjC.dylib"
+BINARY_BACKPORTS_DRYDOCK_BINARY="$H/drydock-macho-rewrite" BINARY_BACKPORTS_STANDALONE_BUNDLES="$H/bundles"
+export BINARY_BACKPORTS_DRYDOCK_BINARY BINARY_BACKPORTS_STANDALONE_BUNDLES
+
 git -C "$H_REPO" ls-files tree/bin | sed 's|^tree/bin/||' | LC_ALL=C sort > "$H/commands"
 h_assert_eq binary-backports-resolve "$(cat "$H/commands")" "tree/bin holds the resolver alone"
 
@@ -56,11 +63,12 @@ h_assert_eq "$H/dist/$SAN" "$sa" "build-standalone.sh prints the archive's path,
 rc=0; out="$(limit sh "$SHIPYARD_SCRIPTS/check-standalone-archive.sh" --repo "$H_REPO" "$H/dist/$SAN" 2>&1)" || rc=$?
 h_assert_eq 0 "$rc" "check-standalone-archive.sh accepts the archive: $out"
 tar -tzf "$H/dist/$SAN" 2>/dev/null | sed 's|/$||' | LC_ALL=C sort > "$H/sa.list" || :
-{ printf '%s\n' "binary-backports-$V" "binary-backports-$V/bin"
-  git -C "$H_REPO" ls-files tree | sed "s|^tree/|binary-backports-$V/|"
-} | LC_ALL=C sort > "$H/sa.want"
+{ git -C "$H_REPO" ls-files tree | sed "s|^tree/||"
+  printf '%s\n' libexec/binary-backports/drydock-macho-rewrite deps/recaulk/lib/libRecaulkObjC.dylib
+} | awk '{ p = $0; print p; while (sub(/\/[^\/]*$/, "", p)) print p }' | sed "s|^|binary-backports-$V/|" \
+  | { cat; echo "binary-backports-$V"; } | LC_ALL=C sort -u > "$H/sa.want"
 rc=0; d="$(diff "$H/sa.want" "$H/sa.list" 2>&1)" || rc=$?
-h_assert_eq 0 "$rc" "the archive is binary-backports-$V/ holding tree/ as committed: $d"
+h_assert_eq 0 "$rc" "the archive is binary-backports-$V/ holding tree/ as committed, drydock and the bundled Recaulk: $d"
 
 rc=0; pkg="$(BINARY_BACKPORTS_UPDATER_APP="$APP" limit sh "$H_REPO/packaging/build-pkg.sh" "$V" "$H/dist" "$H/dist/$SAN" 2>"$H/bp.err")" || rc=$?
 h_assert_eq 0 "$rc" "build-pkg.sh derives the pkg from the archive: $(cat "$H/bp.err")"
@@ -82,6 +90,9 @@ sh "$PR" list "$H/x" dev.mavergreen.binary-backports > "$H/list" 2>/dev/null || 
 sed -n 's|^\./usr/local/mavergreen/binary-backports/bin/\([^/	]*\)	1007[0-7][0-7].*|\1|p' "$H/list" | LC_ALL=C sort > "$H/pkg.commands"
 rc=0; d="$(diff "$H/commands" "$H/pkg.commands" 2>&1)" || rc=$?
 h_assert_eq 0 "$rc" "the pkg installs the resolver, executable, under usr/local/mavergreen/binary-backports/bin/: $d"
+h_assert_eq "" "$(grep '/binary-backports/deps' "$H/list" || :)" "the pkg leaves out the bundled Recaulk"
+h_assert_contains "$(cat "$H/list")" "./usr/local/mavergreen/binary-backports/libexec/binary-backports/drydock-macho-rewrite	1007" "the pkg carries drydock-macho-rewrite, executable"
+h_assert_eq "recaulk>=20261214.1" "$(sh "$PR" plist "$H/x" requires:0 2>&1)" "the manifest requires Recaulk"
 h_assert_eq "dev.mavergreen.binary-backports
 binary-backports
 $V" "$(sh "$PR" plist "$H/x" identifier product version 2>&1)" "the manifest names binary-backports at $V"
@@ -89,7 +100,9 @@ rc=0; sh "$PR" plist "$H/x" exports-exclude:0 >/dev/null 2>&1 || rc=$?
 h_assert_eq 1 "$rc" "the manifest keeps nothing out of the link farm"
 h_assert_eq "distribution os-version-min 10.9.5" "$(sh "$PR" facts "$H/dist/binary-backports-$V.pkg" 2>/dev/null | grep '^distribution os-version-min ' || :)" "the pkg's install floor is 10.9.5"
 
-ROOT="$H/root"; mkdir "$ROOT"
+ROOT="$H/root"; mkdir -p "$ROOT/usr/local/mavergreen/recaulk"
+printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0"><dict>' '<key>product</key><string>recaulk</string>' \
+  '<key>version</key><string>20261214.1</string>' '</dict></plist>' > "$ROOT/usr/local/mavergreen/recaulk/mavergreen.plist"
 C="$H/x/binary-backports-component.pkg"; B="$H/x/mavergreen-base.pkg"
 rc=0
 { sh "$C/Scripts/preinstall" pkg dest "$ROOT" \
@@ -102,5 +115,5 @@ rc=0; out="$(limit "$ROOT/usr/local/bin/mavergreen" --root "$ROOT" link binary-b
 h_assert_eq 0 "$rc" "mavergreen --root ROOT link binary-backports succeeds: $out"
 h_assert_eq "../binary-backports/bin/binary-backports-resolve" "$(readlink "$ROOT/usr/local/mavergreen/bin/binary-backports-resolve" 2>&1 || :)" "linking binary-backports puts the resolver in /usr/local/mavergreen/bin"
 rc=0; out="$(limit sh "$ROOT/usr/local/mavergreen/bin/binary-backports-resolve" v1 /usr/lib/libz.dylib 2>&1)" || rc=$?
-h_assert_eq "3 " "$rc $out" "the linked resolver answers v1 with 'not mine' while the catalog is empty"
+h_assert_eq "3 " "$rc $out" "the linked resolver answers v1 with 'not mine' for a library no recipe covers"
 h_done

@@ -1,0 +1,1 @@
+Binary Backports fixes JavaFX 25's Mac graphics libraries for 10.9 as Java loads them, and tries later JavaFX versions too unless you opt out.

@@ -10,6 +10,24 @@
       "depNameTemplate": "Mavergreen/clang-22",
       "datasourceTemplate": "github-releases",
       "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-mavericks\\.(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "The drydock release whose drydock-macho-rewrite, thinned to x86_64, ships in libexec/binary-backports: a Mavergreen/drydock tag without its v.",
+      "managerFilePatterns": ["/^components/drydock/version$/"],
+      "matchStrings": ["^(?<currentValue>.+?)\\s*$"],
+      "depNameTemplate": "Mavergreen/drydock",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "The Recaulk pin: a Mavergreen/recaulk release tag, bare, YYYYMMDD.N. The standalone archive bundles its macOS standalone archive under deps/recaulk; the pkg requires it.",
+      "managerFilePatterns": ["/^components/recaulk/version$/"],
+      "matchStrings": ["^(?<currentValue>\\S+)\\s*$"],
+      "depNameTemplate": "Mavergreen/recaulk",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "regex:^(?<major>\\d{8})\\.(?<minor>\\d+)$"
     }
   ]
 }

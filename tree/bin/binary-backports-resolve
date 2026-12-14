@@ -17,9 +17,11 @@
 #
 #          Fixed copies go under ~/Library/Caches/Mavergreen/binary-backports/KEY/, named as the
 #          originals, so the members of one upstream directory share one directory. KEY hashes the
-#          recipe directory, the installed Recaulk's version, drydock itself and the original's
+#          recipe directory, where Recaulk is and its version, drydock itself and the original's
 #          directory. A copy is answered only when the original and the copy still hash as recorded.
 #
+#          drydock-macho-rewrite ships in libexec/binary-backports. Recaulk is found under deps/ when
+#          bundled (the standalone archive), else beside binary-backports (the pkg requires it).
 #          BB_RECIPES, BB_DRYDOCK, BB_RECAULK, BB_CACHE and BB_OS_VERSION point it at fixtures for the
 #          tests; jdk-25's hook clears the environment, so in use they are unset.
 # spec: jdk-25 .superpowers/specs/2026-12-09-native-refit-design.md "The fixes product"
@@ -35,10 +37,13 @@ case "$P" in /*) ;; *) echo "$me: '$P' is not an absolute path" >&2; exit 2 ;; e
 os=${BB_OS_VERSION:-$(/usr/bin/sw_vers -productVersion 2>/dev/null || :)}
 case "$os" in 10.9|10.9.*) ;; *) exit 3 ;; esac
 
-HERE=$(cd "$(dirname "$0")" && pwd -P)
-RECIPES=${BB_RECIPES:-$HERE/../share/binary-backports/recipes}
-DRYDOCK=${BB_DRYDOCK:-/usr/local/mavergreen/drydock/bin/drydock-macho-rewrite}
-RECAULK=${BB_RECAULK:-/usr/local/mavergreen/recaulk}
+TREE=$(cd "$(dirname "$0")/.." && pwd -P)
+# spec: family layout -- the standalone archive bundles each requirement under deps/SHORT; the pkg
+#       requires it, installed beside binary-backports
+dep() { if [ -d "$TREE/deps/$1" ]; then printf '%s\n' "$TREE/deps/$1"; else printf '%s\n' "${TREE%/*}/$1"; fi; }
+RECIPES=${BB_RECIPES:-$TREE/share/binary-backports/recipes}
+DRYDOCK=${BB_DRYDOCK:-$TREE/libexec/binary-backports/drydock-macho-rewrite}
+RECAULK=${BB_RECAULK:-$(dep recaulk)}
 CACHE=${BB_CACHE:-$HOME/Library/Caches/Mavergreen/binary-backports}
 KNOWN_ONLY="$HOME/Library/Application Support/Mavergreen/binary-backports/known-only"
 LOG="$HOME/Library/Logs/Mavergreen/binary-backports.log"
@@ -70,12 +75,14 @@ fi
 # An untested rewrite that does not apply is not mine; a tested one that does not is a failure.
 miss() { if [ -n "$tested" ]; then die "$*"; else exit 3; fi; }
 
+# A bundled Recaulk carries no manifest, so its dylibs' hashes stand in for the version.
 rk_version=$(sed -n '/<key>version<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$RECAULK/mavergreen.plist" 2>/dev/null || :)
-[ -n "$rk_version" ] || die "no Recaulk version in $RECAULK/mavergreen.plist"
+[ -n "$rk_version" ] || rk_version=$(cat "$RECAULK"/lib/*.dylib 2>/dev/null | sha)
+[ -d "$RECAULK" ] || die "no Recaulk at $RECAULK"
 [ -x "$DRYDOCK" ] || die "no drydock at $DRYDOCK"
 digest=$(cd "$recipe" && for f in *; do printf '%s\n' "$f"; cat "$f"; done | sha)
 srcdir=$(cd "$(dirname "$P")" && pwd -P)
-key=$(printf 'recipe %s\nrecaulk %s\ndrydock %s\nsource %s\n' "$digest" "$rk_version" "$(sha "$DRYDOCK")" "$srcdir" | sha | cut -c1-24)
+key=$(printf 'recipe %s\nrecaulk %s %s\ndrydock %s\nsource %s\n' "$digest" "$RECAULK" "$rk_version" "$(sha "$DRYDOCK")" "$srcdir" | sha | cut -c1-24)
 D=$CACHE/$key
 out=$D/$name
 sums=$D/.$name.sums
