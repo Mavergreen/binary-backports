@@ -20,6 +20,7 @@ for d in "$C"/*/; do
     $1 == "origin"  { o++; if (NF != 4) print NR ": origin wants NAME VERSION URL"; next }
     $1 == "member"  { if (NF != 4 || $3 !~ /^[0-9a-f]+$/ || length($3) != 64) print NR ": member wants FILE SHA256 SCRIPT"; next }
     $1 == "pattern" { if (NF != 4) print NR ": pattern wants FILE STRING SCRIPT"; next }
+    $1 == "decline" { if (NF < 3) print NR ": decline wants FILE and why"; next }
     $1 == "bytes"   { if (NF != 4 || $3 !~ /^([0-9a-f][0-9a-f])+$/ || $4 !~ /^([0-9a-f][0-9a-f])+$/ || length($3) != length($4)) print NR ": bytes wants FILE OLDHEX NEWHEX of one length"; next }
     NF { print NR ": unknown line \"" $1 "\"" }
     END { if (o != 1) print "wants one origin line, has " o + 0 }

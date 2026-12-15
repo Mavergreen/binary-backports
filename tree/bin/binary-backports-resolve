@@ -10,6 +10,8 @@
 #            member FILE SHA256 SCRIPT         a binary CI has tested on 10.9
 #            pattern FILE STRING SCRIPT        a binary named FILE that contains STRING, untested
 #            bytes FILE OLDHEX NEWHEX          before drydock, OLD must occur exactly once in FILE
+#            decline FILE REASON...            never rewrite FILE, in any version: not mine, so its
+#                                              original loads (or fails to) and its caller falls back
 #          A pattern match is rewritten unless the user has made
 #          ~/Library/Application Support/Mavergreen/binary-backports/known-only; drydock refuses a
 #          statement that matches nothing, and then the binary is not mine. Its first use is logged to
@@ -53,6 +55,10 @@ die() { echo "$me: $*" >&2; exit 1; }
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else sha256sum "$@"; fi | cut -d' ' -f1; }
 
 name=${P##*/}
+for r in "$RECIPES"/*/set.recipe; do
+  [ -f "$r" ] || continue
+  if awk -v f="$name" '$1 == "decline" && $2 == f { found = 1 } END { exit !found }' "$r"; then exit 3; fi
+done
 src=$(sha "$P")
 recipe='' script='' tested=''
 for r in "$RECIPES"/*/set.recipe; do

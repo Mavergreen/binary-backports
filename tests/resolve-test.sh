@@ -33,6 +33,7 @@ floor() { printf '\110\203\376\013\174\007\165\114'; }
 { mach "fx/glass/mac/libA.dylib v1 "; floor; } > "$H/src/libA.dylib"
 mach "fx/prism/mac/libB.dylib v1" > "$H/src/libB.dylib"
 mach "something else entirely" > "$H/src/libZ.dylib"
+mach "fx/metal/mac/libD.dylib v1" > "$H/src/libD.dylib"
 mkdir -p "$H/src2" "$H/src3"
 { mach "fx/glass/mac/libA.dylib v2, a later upstream "; floor; } > "$H/src2/libA.dylib"
 mach "fx/odd/mac/libC.dylib" > "$H/src2/libC.dylib"
@@ -40,6 +41,7 @@ mach "fx/odd/mac/libC.dylib" > "$H/src2/libC.dylib"
 
 echo 'dylib replace /System/Library/Frameworks/Network.framework/Versions/A/Network @recaulk@/lib/libRecaulkObjC.dylib' > "$H/recipes/fx/libA.dd"
 echo 'target 10.9' > "$H/recipes/fx/libB.dd"
+echo 'target 10.9' > "$H/recipes/fx/libD.dd"
 echo 'dylib replace /MISSING/Network @recaulk@/lib/libRecaulkObjC.dylib' > "$H/recipes/fx/libC.dd"
 cat > "$H/recipes/fx/set.recipe" <<EOF
 origin fx 1.0 https://example.invalid/fx
@@ -48,6 +50,9 @@ member libB.dylib $(sha "$H/src/libB.dylib") libB.dd
 pattern libA.dylib fx/glass/mac/libA.dylib libA.dd
 pattern libC.dylib fx/odd/mac/libC.dylib libC.dd
 bytes libA.dylib 4883fe0b7c07754c 4883fe0b9090754c
+member libD.dylib $(sha "$H/src/libD.dylib") libD.dd
+pattern libD.dylib fx/metal/mac/libD.dylib libD.dd
+decline libD.dylib needs Metal, which 10.9 lacks; its caller falls back when it fails to load
 EOF
 
 export BB_RECIPES="$H/recipes" BB_DRYDOCK="$H/bin/drydock" BB_RECAULK="$H/recaulk" BB_CACHE="$H/cache" \
@@ -104,6 +109,11 @@ h_assert_eq 0 "$rc" "a binary matching a recipe's pattern beyond its known hashe
 h_assert_eq 1 "$(count 4883fe0b9090754c "$out" 2>/dev/null)" "the pattern match gets the recipe's bytes line too"
 h_assert_contains "$(cat "$H/home/Library/Logs/Mavergreen/binary-backports.log" 2>/dev/null)" "untested" \
   "the first use of an untested rewrite is logged"
+
+before=$(calls)
+ask v1 "$H/src/libD.dylib"
+h_assert_eq "3 " "$rc $out" "a declined library is not mine, though it is also a member and a pattern"
+h_assert_eq "$before" "$(calls)" "a declined library never reaches drydock"
 
 ask v1 "$H/src2/libC.dylib"
 h_assert_eq "3 " "$rc $out" "a pattern match whose recipe drydock refuses is not mine"
