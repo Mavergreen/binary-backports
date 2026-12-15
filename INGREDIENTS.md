@@ -33,7 +33,7 @@ The catalog itself, recipes in `tree/share/binary-backports/recipes` pinning the
 
 ## Trust
 
-- trust: binary patching with drydock and Recaulk injection, on the user's Mac, of upstream binaries the recipes match; no TLS, no network
+- trust: none: binary patching with drydock and Recaulk injection, on the user's Mac, of upstream binaries the recipes match; no TLS, no network
 
 ## Upstream release notes
 
