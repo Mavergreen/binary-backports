@@ -13,7 +13,7 @@ The pkg requires these; the standalone archive bundles them under `deps/`.
 | Ingredient | Pinned in | Renovate | On a bump |
 |---|---|---|---|
 | clang22 (compiles and links the Sparkle updater, x86_64 at 10.9) | `components/clang22/version` | ✅ `github-releases` on `Mavergreen/clang-22`, `-mavericks.N` versioning | a bump repackages |
-| drydock-macho-rewrite, which applies each recipe's script on the user's Mac, thinned to x86_64 and carried in `libexec/binary-backports` | `components/drydock/version`, the release's pkg verified against its `SHA256SUMS` by `packaging/fetch-drydock.sh` | ✅ `github-releases` on `Mavergreen/drydock`, its tag without the v | a bump repackages |
+| drydock-macho-rewrite, which applies each recipe's script on the user's Mac, thinned to x86_64 and carried in `libexec/binary-backports` | `components/drydock/version`, the release's universal archive, verified and thinned to x86_64 by shipyard's `fetch_product_tar.sh` | ✅ `github-releases` on `Mavergreen/drydock`, its tag without the v | a bump repackages |
 | Recaulk, whose `libRecaulkObjC.dylib` fixed copies link | `components/recaulk/version`, a release tag `YYYYMMDD.N`; `share/binary-backports/requires` holds the pkg's minimum | ✅ `github-releases` on `Mavergreen/recaulk` | a bump re-bundles the standalone archive; raise the requires minimum by hand when a recipe needs the newer one |
 | packaging and signing scripts, the updater's sources and Sparkle | `Mavergreen/shipyard@v1` | ✅ github-actions manager tracks the tag | `@v1` moves without the pin changing, so nothing repackages by itself |
 

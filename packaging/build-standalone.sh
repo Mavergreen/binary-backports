@@ -45,7 +45,10 @@ if [ -n "${BINARY_BACKPORTS_DRYDOCK_BINARY:-}" ]; then
   [ -x "$BINARY_BACKPORTS_DRYDOCK_BINARY" ] || die "BINARY_BACKPORTS_DRYDOCK_BINARY ($BINARY_BACKPORTS_DRYDOCK_BINARY) is not executable"
   cp "$BINARY_BACKPORTS_DRYDOCK_BINARY" "$L/drydock-macho-rewrite"
 else
-  sh "$REPO/packaging/fetch-drydock.sh" "$(tr -d '[:space:]' < "$REPO/components/drydock/version")" "$L" >&2
+  sh "$SHIPYARD_SCRIPTS/fetch_product_tar.sh" --platform macos-universal --thin x86_64 \
+    drydock "$(tr -d '[:space:]' < "$REPO/components/drydock/version")" "$T/drydock" >&2
+  mv "$T/drydock/bin/drydock-macho-rewrite" "$L/drydock-macho-rewrite"
+  rm -rf "$T/drydock"
 fi
 chmod 755 "$L/drydock-macho-rewrite"
 
