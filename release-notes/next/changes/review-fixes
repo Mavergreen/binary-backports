@@ -1,0 +1,1 @@
+Binary Backports is safer: it never answers from a cache another user could write, recovers from an interrupted run, and logs why a library was left alone.

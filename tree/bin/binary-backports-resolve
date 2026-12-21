@@ -77,9 +77,10 @@ if [ -z "$recipe" ]; then
   done
 fi
 [ -n "$recipe" ] || exit 3
-[ -n "$tested" ] || [ ! -e "$KNOWN_ONLY" ] || exit 3
+note() { mkdir -p "${LOG%/*}" 2>/dev/null && printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG" 2>/dev/null || :; }
+if [ -z "$tested" ] && [ -e "$KNOWN_ONLY" ]; then note "known-only: $P ($src) is beyond ${recipe##*/}'s tested binaries; its original loads"; exit 3; fi
 # An untested rewrite that does not apply is not mine; a tested one that does not is a failure.
-miss() { if [ -n "$tested" ]; then die "$*"; else exit 3; fi; }
+miss() { if [ -n "$tested" ]; then die "$*"; else note "refused: $P ($src) by ${recipe##*/}, so its original loads: $*"; exit 3; fi; }
 
 # A bundled Recaulk carries no manifest, so its dylibs' hashes stand in for the version.
 rk_version=$(sed -n '/<key>version<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$RECAULK/mavergreen.plist" 2>/dev/null || :)
@@ -93,8 +94,22 @@ D=$CACHE/$key
 out=$D/$name
 sums=$D/.$name.sums
 
+# spec: jdk-25 PORT.md R69 -- as for the resolver itself, the copy is answered, and written, only where no one else can write: every
+#       directory from it up to / is ours or root's, and writable by no one else unless sticky
+private() {
+  /usr/bin/perl -e '
+    my ($d, $me) = @ARGV;
+    while (1) {
+      my @s = lstat $d or exit 1;
+      exit 1 unless $s[4] == $me || $s[4] == 0;
+      exit 1 if ($s[2] & 022) && !($s[2] & 01000);
+      last if $d eq "/";
+      $d =~ s{/[^/]*$}{}; $d = "/" if $d eq "";
+    }' "$1" "$(id -u)"
+}
 answer() {
   [ -f "$sums" ] && [ -f "$out" ] || return 0
+  private "$D" || { note "unsafe: $D can be written by another user, so nothing in it is answered"; exit 3; }
   read -r s o < "$sums" || return 0
   [ "$s" = "$src" ] && [ "$(sha "$out")" = "$o" ] || return 0
   printf '%s\n' "$out"
@@ -105,11 +120,16 @@ answer
 # spec: "Resolve" -- written atomically under a lock, so JVMs starting together are safe. 10.9 has no
 #       flock(1); mkdir is atomic, and a lock whose holder is gone is taken over.
 mkdir -p "$D"
+private "$D" || { note "unsafe: $D can be written by another user, so nothing is written there"; exit 3; }
 lock=$D/.lock
 tries=0
 until mkdir "$lock" 2>/dev/null; do
   holder=$(cat "$lock/pid" 2>/dev/null || :)
   if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$lock"; continue; fi
+  # A holder killed between its mkdir and its pid leaves a lock with no pid: older than 10 s, it is gone.
+  if [ -z "$holder" ] && /usr/bin/perl -e 'my @s = stat shift or exit 1; exit !(time - $s[9] > 10)' "$lock"; then
+    rm -rf "$lock"; continue
+  fi
   tries=$((tries + 1))
   [ "$tries" -le 100 ] || die "$lock is still held after 100 s"
   sleep 1
@@ -137,8 +157,6 @@ sed "s|@recaulk@|$RECAULK|g" "$recipe/$script" > "$work/script"
 printf '%s %s\n' "$src" "$(sha "$work/out")" > "$work/sums"
 mv -f "$work/out" "$out"
 mv -f "$work/sums" "$sums"
-if [ -z "$tested" ]; then
-  mkdir -p "${LOG%/*}" && printf '%s untested: %s (%s) rewritten by %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$P" "$src" "${recipe##*/}" >> "$LOG" || :
-fi
+[ -n "$tested" ] || note "untested: $P ($src) rewritten by ${recipe##*/}"
 answer
 die "the copy of $P written to $out does not verify"

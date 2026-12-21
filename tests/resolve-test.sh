@@ -7,6 +7,9 @@
 #          knobs; the hook clears the environment, so they are inert in use.
 # spec: jdk-25 .superpowers/specs/2026-12-09-native-refit-design.md "The fixes product"
 set -eu
+# platform: the resolver answers only from a cache no other user can write, up to /; a per-user TMPDIR
+#           may be mode 777 without the sticky bit (this 10.9 host's is), while /tmp is root's and sticky
+TMPDIR=/tmp
 . "$(dirname "$0")/lib/harness.sh"
 h_setup
 R="$H_REPO/tree/bin/binary-backports-resolve"
@@ -72,6 +75,19 @@ h_assert_contains "$(cat "$A1" 2>/dev/null)" "$H/recaulk/lib/libRecaulkObjC.dyli
 h_assert_eq "1 0" "$(count 4883fe0b9090754c "$A1" 2>/dev/null) $(count 7c07754c "$A1" 2>/dev/null)" \
   "the recipe's bytes line turned glass's jl into two NOPs"
 
+# spec: tree/bin/binary-backports-resolve -- a cache directory another user can write is never answered from
+AD=${A1%/*}
+chmod o+w "$AD"
+ask v1 "$H/src/libA.dylib"
+h_assert_eq "3 " "$rc $out" "a cache directory others can write is not answered from"
+chmod o-w "$AD"
+
+# spec: tree/bin/binary-backports-resolve -- a lock whose holder died before writing its pid is taken over once it is old
+rm -f "$A1"; mkdir "$AD/.lock"; touch -t 202001010000 "$AD/.lock"
+t0=$(date +%s); ask v1 "$H/src/libA.dylib"; t1=$(date +%s)
+h_assert_eq "0 yes" "$rc $([ $((t1 - t0)) -lt 20 ] && echo yes || echo "no: $((t1 - t0)) s")" \
+  "an old lock with no pid is taken over at once"
+
 n=$(calls); ask v1 "$H/src/libA.dylib"
 h_assert_eq "0 $A1 $n" "$rc $out $(calls)" "a second ask answers the cached copy without running drydock"
 
@@ -117,12 +133,17 @@ h_assert_eq "$before" "$(calls)" "a declined library never reaches drydock"
 
 ask v1 "$H/src2/libC.dylib"
 h_assert_eq "3 " "$rc $out" "a pattern match whose recipe drydock refuses is not mine"
+h_assert_contains "$(cat "$H/home/Library/Logs/Mavergreen/binary-backports.log" 2>/dev/null)" "refused: $H/src2/libC.dylib" \
+  "a refused untested rewrite is logged, so a crash in its original has a clue"
 
 ask v1 "$H/src3/libA.dylib"
 h_assert_eq "3 " "$rc $out" "a bytes line matching more than once is not mine"
 
 KO="$H/home/Library/Application Support/Mavergreen/binary-backports/known-only"
 mkdir -p "$(dirname "$KO")"; : > "$KO"
+ask v1 "$H/src2/libA.dylib"
+h_assert_contains "$(cat "$H/home/Library/Logs/Mavergreen/binary-backports.log" 2>/dev/null)" "known-only: $H/src2/libA.dylib" \
+  "a binary known-only turns away is logged"
 rm -rf "$H/cache"; ask v1 "$H/src2/libA.dylib"
 h_assert_eq "3 " "$rc $out" "with known-only set, a binary beyond the known hashes is not mine"
 ask v1 "$H/src/libA.dylib"
