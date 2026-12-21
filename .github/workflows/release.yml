@@ -234,6 +234,48 @@ jobs:
             [ "$status" -eq 0 ] || { echo "smoke-mavericks.sh exited $status (77 is a skip, a failure here)"; exit 1; }
             MAVERICKS_TEST_JOBS=1 SHIPYARD_SCRIPTS="$PWD/.ci/shipyard/scripts" sh .ci/shipyard/scripts/run-repo-tests.sh || exit 1
 
+  on-mavericks-javafx:
+    needs: [version-check, build]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+        with:
+          version: ${{ needs.version-check.outputs.shipyard }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: binary-backports
+          path: dist
+      # spec: scripts/fetch-javafx-smoke.sh -- the JavaFX recipes are proven under jdk-25's latest release,
+      #       whose hook asks this resolver, with jdk-25's own smoke at that release's tag
+      - name: jdk-25's latest release, its JavaFX smoke and inputs, and the pinned Recaulk
+        id: jdk
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: sh scripts/fetch-javafx-smoke.sh deps .ci/jdk-25
+      - name: On Mac OS X 10.9, install Recaulk, this pkg and jdk-25, and run HelloFX in an Aqua session
+        uses: Mavergreen/mavericks-vm@v1
+        env:
+          BINARY_BACKPORTS_VERSION: ${{ needs.version-check.outputs.version }}
+        with:
+          image-key: ${{ secrets.MAVERICKS_VM_KEY }}
+          envs: BINARY_BACKPORTS_VERSION
+          copyback: false
+          aqua-session: true
+          run: |
+            for p in deps/recaulk-*.pkg "dist/binary-backports-$BINARY_BACKPORTS_VERSION.pkg" deps/jdk-*.pkg; do
+              sudo /usr/sbin/installer -pkg "$p" -target / || exit 1
+            done
+            s=0
+            JAVAFX_SMOKE_IN="$PWD/deps/javafx" /usr/local/bin/guest-macosx-aqua sh .ci/jdk-25/tests/javafx-smoke-mavericks.sh || s=$?
+            [ "$s" -eq 0 ] || { echo "javafx-smoke-mavericks.sh exited $s (77 is a skip, a failure here)"; exit 1; }
+
   scan:
     needs: [version-check, build]
     if: always() && needs.version-check.outputs.publish == 'yes' && github.ref == 'refs/heads/main'
@@ -248,7 +290,7 @@ jobs:
       SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
 
   publish:
-    needs: [version-check, build, on-mavericks, scan]
+    needs: [version-check, build, on-mavericks, on-mavericks-javafx, scan]
     if: needs.version-check.outputs.publish == 'yes' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
@@ -273,7 +315,7 @@ jobs:
   required:
     name: required (release)
     if: always()
-    needs: [version-check, build, on-mavericks, scan, publish, retry]
+    needs: [version-check, build, on-mavericks, on-mavericks-javafx, scan, publish, retry]
     runs-on: ubuntu-latest
     steps:
       - uses: Mavergreen/shipyard/.github/actions/required-gate@v1

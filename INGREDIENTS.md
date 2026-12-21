@@ -41,4 +41,5 @@ No upstream release notes: this repo is its own upstream.
 
 ## Conformance deviations
 
+- unpinned:scripts/fetch-javafx-smoke.sh: on-mavericks-javafx runs the JavaFX recipes under jdk-25's latest release, because that is the JDK users run them under and a pin would make each jdk-25 release rebuild this product; CI only, nothing it fetches ships; exit: the family's package dependency handling at flag day, which installs a dependent product for a 10.9 test job; then this line and the script go
 - cxxabi:binary-backports-*/deps/recaulk/lib/librecaulk-cxxabi-exports.a: the archive carries Recaulk's own standalone archive unchanged, and with it this static archive, which deliberately defines the two C++ ABI vtables the system exports for libcxx22's libc++abi.1.dylib; nothing in this archive links it. Retire with the corresponding recaulk conformance declaration.

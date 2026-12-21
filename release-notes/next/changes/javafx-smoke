@@ -1,0 +1,1 @@
+Build-only change: every release is now tested running JavaFX on 10.9 under the latest JDK 25 before it publishes.
